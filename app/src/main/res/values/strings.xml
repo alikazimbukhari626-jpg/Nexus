@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Nexus Maps</string>
+    <string name="tagline_explore_beyond">Explore Beyond Boundaries.</string>
+    <string name="auth_subtitle">AI-powered global cartography, 3D Earth intelligence, turn-by-turn navigation, and AR spatial HUD.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="cd_earth_hero_backdrop">Orbital Earth navigation grid</string>
+</resources>

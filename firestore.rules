@@ -1,0 +1,305 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'alikazimbukhari626@gmail.com')
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCoords(data) {
+      return data.latitude is number &&
+             data.latitude >= -90 &&
+             data.latitude <= 90 &&
+             data.longitude is number &&
+             data.longitude >= -180 &&
+             data.longitude <= 180;
+    }
+
+    // --- Entity Validation Helpers ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.preferredTheme in ['DARK', 'LIGHT', 'SYSTEM'] &&
+             data.preferredMapProvider in ['DARK_VECTOR', 'OSM_STREET', 'SATELLITE', 'TERRAIN', 'LIGHT_VECTOR'] &&
+             data.distanceUnit in ['KM', 'MI'] &&
+             data.aiMemoryEnabled is bool &&
+             data.role in ['USER', 'ADMIN'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedPlace(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+             data.address is string && data.address.size() <= 250 &&
+             isValidCoords(data) &&
+             data.collectionName is string && data.collectionName.size() >= 1 && data.collectionName.size() <= 60 &&
+             data.notes is string && data.notes.size() <= 400 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShareSession(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 100 &&
+             isValidCoords(data) &&
+             data.active is bool &&
+             data.expiresAtEpochMs is number && data.expiresAtEpochMs > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunityReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.placeName is string && data.placeName.size() >= 1 && data.placeName.size() <= 120 &&
+             data.reportType in ['REVIEW', 'HAZARD', 'ROADWORK', 'ACCESSIBILITY'] &&
+             data.rating is int && data.rating >= 0 && data.rating <= 5 &&
+             data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 500 &&
+             isValidCoords(data) &&
+             data.status in ['OPEN', 'VERIFIED', 'RESOLVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSystemConfig(data) {
+      return data.defaultProvider in ['DARK_VECTOR', 'OSM_STREET', 'SATELLITE', 'TERRAIN', 'LIGHT_VECTOR'] &&
+             data.satelliteEnabled is bool &&
+             data.arNavigationEnabled is bool &&
+             data.aiAssistantEnabled is bool &&
+             data.maintenanceNotice is string && data.maintenanceNotice.size() <= 200 &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'USER' &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'preferredTheme',
+                         'preferredMapProvider', 'distanceUnit', 'aiMemoryEnabled',
+                         'role', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'photoUrl',
+                         'preferredTheme', 'preferredMapProvider', 'distanceUnit',
+                         'aiMemoryEnabled', 'role', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isOwner(userId) &&
+                          incoming().role == existing().role &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'displayName', 'email', 'photoUrl', 'preferredTheme',
+                            'preferredMapProvider', 'distanceUnit', 'aiMemoryEnabled', 'updatedAt'
+                          ])) ||
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
+                       );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /savedPlaces/{placeId} {
+        allow get: if isOwner(userId) && isValidId(placeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(placeId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'category', 'address',
+                           'latitude', 'longitude', 'collectionName',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'category', 'address',
+                           'latitude', 'longitude', 'collectionName',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSavedPlace(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(placeId) &&
+                         isValidSavedPlace(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'category', 'address', 'latitude',
+                           'longitude', 'collectionName', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(placeId);
+      }
+    }
+
+    match /shareSessions/{sessionId} {
+      allow get: if isSignedIn() &&
+                    isValidId(sessionId) &&
+                    (existing().ownerId == request.auth.uid || existing().active == true);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerName', 'label', 'latitude',
+                         'longitude', 'active', 'expiresAtEpochMs',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerName', 'label', 'latitude',
+                         'longitude', 'active', 'expiresAtEpochMs',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShareSession(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       isValidShareSession(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'label', 'latitude', 'longitude', 'active',
+                         'expiresAtEpochMs', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /communityReports/{reportId} {
+      allow get: if isSignedIn() &&
+                    isValidId(reportId) &&
+                    (isAdmin() ||
+                     existing().userId == request.auth.uid ||
+                     existing().status in ['OPEN', 'VERIFIED', 'RESOLVED']);
+
+      allow list: if isSignedIn() &&
+                     (isAdmin() ||
+                      existing().userId == request.auth.uid ||
+                      existing().status in ['OPEN', 'VERIFIED']);
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll([
+                         'userId', 'authorName', 'placeName', 'reportType',
+                         'rating', 'comment', 'latitude', 'longitude',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'authorName', 'placeName', 'reportType',
+                         'rating', 'comment', 'latitude', 'longitude',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCommunityReport(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       isValidCommunityReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().userId == request.auth.uid &&
+                          existing().status != 'RESOLVED' &&
+                          incoming().status == existing().status &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'placeName', 'reportType', 'rating', 'comment', 'updatedAt'
+                          ])) ||
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /systemConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll([
+                         'defaultProvider', 'satelliteEnabled', 'arNavigationEnabled',
+                         'aiAssistantEnabled', 'maintenanceNotice', 'updatedBy', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'defaultProvider', 'satelliteEnabled', 'arNavigationEnabled',
+                         'aiAssistantEnabled', 'maintenanceNotice', 'updatedBy', 'updatedAt'
+                       ]) &&
+                       isValidSystemConfig(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(configId) &&
+                       isValidSystemConfig(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'defaultProvider', 'satelliteEnabled', 'arNavigationEnabled',
+                         'aiAssistantEnabled', 'maintenanceNotice', 'updatedBy', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+  }
+}

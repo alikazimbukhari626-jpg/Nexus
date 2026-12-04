@@ -1,0 +1,6 @@
+{
+  "name": "Nexus Maps",
+  "description": "AI-powered global mapping, interactive 3D Earth intelligence, turn-by-turn navigation, AR HUD, and offline place discovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

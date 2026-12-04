@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and navigation/UI preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address (owner/admin only)." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "preferredTheme": { "type": "string", "enum": ["DARK", "LIGHT", "SYSTEM"] },
+        "preferredMapProvider": { "type": "string", "enum": ["DARK_VECTOR", "OSM_STREET", "SATELLITE", "TERRAIN", "LIGHT_VECTOR"] },
+        "distanceUnit": { "type": "string", "enum": ["KM", "MI"] },
+        "aiMemoryEnabled": { "type": "boolean", "description": "Whether NEXUS AI can recall saved preferences." },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "preferredTheme", "preferredMapProvider", "distanceUnit", "aiMemoryEnabled", "role", "createdAt", "updatedAt"]
+    },
+    "SavedPlace": {
+      "title": "SavedPlace",
+      "description": "User-authored saved location inside a personal collection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Place display name." },
+        "category": { "type": "string", "description": "Place category label." },
+        "address": { "type": "string", "description": "Formatted street address or coordinates." },
+        "latitude": { "type": "number", "description": "WGS84 latitude." },
+        "longitude": { "type": "number", "description": "WGS84 longitude." },
+        "collectionName": { "type": "string", "description": "Collection folder name." },
+        "notes": { "type": "string", "description": "Optional personal notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "category", "address", "latitude", "longitude", "collectionName", "notes", "createdAt", "updatedAt"]
+    },
+    "ShareSession": {
+      "title": "ShareSession",
+      "description": "User-controlled temporary location sharing session.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Creator Firebase Auth UID." },
+        "ownerName": { "type": "string", "description": "Creator display name." },
+        "label": { "type": "string", "description": "Session label or destination note." },
+        "latitude": { "type": "number", "description": "Shared latitude." },
+        "longitude": { "type": "number", "description": "Shared longitude." },
+        "active": { "type": "boolean", "description": "Whether sharing is currently active." },
+        "expiresAtEpochMs": { "type": "number", "description": "Expiration timestamp in epoch ms." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerId", "ownerName", "label", "latitude", "longitude", "active", "expiresAtEpochMs", "createdAt", "updatedAt"]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "User-submitted place review, hazard report, or accessibility note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Author Firebase Auth UID." },
+        "authorName": { "type": "string", "description": "Author display name." },
+        "placeName": { "type": "string", "description": "Referenced place name." },
+        "reportType": { "type": "string", "enum": ["REVIEW", "HAZARD", "ROADWORK", "ACCESSIBILITY"] },
+        "rating": { "type": "integer", "description": "1 to 5 star rating (0 if hazard)." },
+        "comment": { "type": "string", "description": "Report or review details." },
+        "latitude": { "type": "number", "description": "WGS84 latitude." },
+        "longitude": { "type": "number", "description": "WGS84 longitude." },
+        "status": { "type": "string", "enum": ["OPEN", "VERIFIED", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "authorName", "placeName", "reportType", "rating", "comment", "latitude", "longitude", "status", "createdAt", "updatedAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Admin-managed global map provider and platform toggles.",
+      "type": "object",
+      "properties": {
+        "defaultProvider": { "type": "string", "enum": ["DARK_VECTOR", "OSM_STREET", "SATELLITE", "TERRAIN", "LIGHT_VECTOR"] },
+        "satelliteEnabled": { "type": "boolean" },
+        "arNavigationEnabled": { "type": "boolean" },
+        "aiAssistantEnabled": { "type": "boolean" },
+        "maintenanceNotice": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["defaultProvider", "satelliteEnabled", "arNavigationEnabled", "aiAssistantEnabled", "maintenanceNotice", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and preferences."
+    },
+    "/users/{userId}/savedPlaces/{placeId}": {
+      "schema": { "$ref": "#/entities/SavedPlace" },
+      "description": "Per-user saved places and collections."
+    },
+    "/shareSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ShareSession" },
+      "description": "Temporary user-controlled location sharing sessions."
+    },
+    "/communityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommunityReport" },
+      "description": "Community reviews, road alerts, and accessibility reports."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Global platform provider settings managed by admins."
+    }
+  }
+}
